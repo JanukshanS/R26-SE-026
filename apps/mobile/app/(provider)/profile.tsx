@@ -19,6 +19,7 @@ import {
   type ProviderRecord,
 } from "@lib/dispatchApi";
 import { useT } from "@lib/i18n";
+import { unregisterProviderPush } from "@lib/pushNotifications";
 
 export default function ProviderProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -96,6 +97,7 @@ export default function ProviderProfileScreen() {
   }
 
   async function handleLogout() {
+    if (provider) await unregisterProviderPush(provider.id);
     if (provider && provider.status !== "OFFLINE") {
       try {
         await updateProviderStatus(provider.id, "OFFLINE");

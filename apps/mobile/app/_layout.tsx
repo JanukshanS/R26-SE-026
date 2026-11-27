@@ -1,4 +1,8 @@
-import { Stack } from "expo-router";
+import { Stack, router } from "expo-router";
+import { useEffect } from "react";
+import { Platform } from "react-native";
+import * as Notifications from "expo-notifications";
+import { type PushData } from "@lib/pushNotifications";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -10,7 +14,31 @@ import { LocationRequiredModal } from "@/components/location-required-modal";
 import "@lib/supabase";
 import "react-native-reanimated";
 
+/** A tapped job notification (also the one that launched the app) opens the provider's job list. */
+function useJobNotificationTaps() {
+  useEffect(() => {
+    // Notification responses are a native feature; on web the API throws.
+    if (Platform.OS === "web") return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const open = (response: Notifications.NotificationResponse | null) => {
+      const type = (response?.notification.request.content.data as PushData | undefined)?.type;
+      if (type !== "job_offer" && type !== "job_cancelled") return;
+      // Next tick: on a cold start from the notification the navigator mounts
+      // in this same render, and navigating before it exists is refused.
+      timer = setTimeout(() => router.push("/(provider)/available"), 0);
+    };
+    // The tap that launched the app, then any tap while it runs.
+    void Notifications.getLastNotificationResponseAsync().then(open).catch(() => {});
+    const sub = Notifications.addNotificationResponseReceivedListener(open);
+    return () => {
+      sub.remove();
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+}
+
 export default function RootLayout() {
+  useJobNotificationTaps();
   // Supabase restores any persisted session on its own (imported above), so
   // there's nothing to warm here — guests proceed immediately, and a restored
   // session fills in via onAuthStateChange inside VehicleProvider.

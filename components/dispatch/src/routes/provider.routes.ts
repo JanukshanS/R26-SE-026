@@ -23,6 +23,7 @@ import { Router } from 'express';
 import { prisma } from '../utils/prisma';
 import { logger } from '../utils/logger';
 import { assertOwnsProvider } from '../middleware/auth';
+import { isExpoPushToken } from '../services/push';
 import { createProviderSchema, locationSchema, updateProviderProfileSchema } from '../utils/validators';
 import { getAllServiceTypes, getProviderCapabilities } from '../constants/capability-matrix';
 import { ProviderType, ServiceType } from '../types';
@@ -458,3 +459,51 @@ function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
 }
+
+/**
+ * PUT /api/v1/providers/:id/push-token  { token, platform? }
+ * The provider's phone registers for job-offer notifications. Idempotent; a
+ * token that was registered to another provider (same phone, new account)
+ * moves to this one, so an old account never gets this phone's offers.
+ *
+ * DELETE /api/v1/providers/:id/push-token  { token }
+ * Sign-out: this phone stops receiving this provider's offers.
+ */
+providerRouter.put('/:id/push-token', async (req, res) => {
+  const providerId = String(req.params.id);
+  if (!(await assertOwnsProvider(req, res, providerId))) return;
+  const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  const platform = typeof req.body?.platform === 'string' ? req.body.platform.slice(0, 20) : null;
+  if (!isExpoPushToken(token)) {
+    res.status(400).json({ success: false, error: 'token must be an Expo push token', timestamp: new Date().toISOString() });
+    return;
+  }
+  try {
+    const exists = await prisma.provider.findUnique({ where: { id: providerId }, select: { id: true } });
+    if (!exists) {
+      res.status(404).json({ success: false, error: 'Provider not found', timestamp: new Date().toISOString() });
+      return;
+    }
+    await prisma.providerPushToken.upsert({
+      where: { token },
+      create: { token, providerId, platform },
+      update: { providerId, platform },
+    });
+    res.json({ success: true, data: { registered: true }, timestamp: new Date().toISOString() });
+  } catch (error: any) {
+    logger.error('Push token registration failed', { providerId, error: error.message });
+    res.status(500).json({ success: false, error: error.message, timestamp: new Date().toISOString() });
+  }
+});
+
+providerRouter.delete('/:id/push-token', async (req, res) => {
+  const providerId = String(req.params.id);
+  if (!(await assertOwnsProvider(req, res, providerId))) return;
+  const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  try {
+    const { count } = await prisma.providerPushToken.deleteMany({ where: { token, providerId } });
+    res.json({ success: true, data: { removed: count }, timestamp: new Date().toISOString() });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message, timestamp: new Date().toISOString() });
+  }
+});

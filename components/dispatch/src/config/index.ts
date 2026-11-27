@@ -105,6 +105,11 @@ export const config = {
   },
 
   // ── Bayesian Learning ──
+  push: {
+    /** Expo access token, only if "enhanced push security" is enabled on the Expo project. */
+    expoAccessToken: process.env.EXPO_ACCESS_TOKEN || '',
+  },
+
   bayesian: {
     /** Starting learning rate for Bayesian updates */
     initialLearningRate: parseFloat(process.env.INITIAL_LEARNING_RATE || '0.1'),

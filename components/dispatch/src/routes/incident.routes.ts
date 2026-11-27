@@ -8,6 +8,7 @@ import { prisma } from '../utils/prisma';
 import { logger } from '../utils/logger';
 import { createIncidentSchema, incidentConfirmationSchema, resolutionReportSchema } from '../utils/validators';
 import { assertOwnsProvider } from '../middleware/auth';
+import { notifyProvider } from '../services/push';
 import { recomputeProviderTrust } from '../services/provider-trust';
 
 export const incidentRouter = Router();
@@ -290,6 +291,15 @@ incidentRouter.post('/:id/cancel', async (req, res) => {
           },
         });
       }
+    }
+
+    // Tell the provider straight away, so nobody drives to a request that no longer exists.
+    if (incident.assignedProviderId) {
+      void notifyProvider(incident.assignedProviderId, {
+        title: 'Job cancelled',
+        body: 'The driver cancelled this request. You do not need to go.',
+        data: { type: 'job_cancelled', incidentId },
+      });
     }
 
     const cancelled = await prisma.incident.findUnique({ where: { id: incidentId } });

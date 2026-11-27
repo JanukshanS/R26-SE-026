@@ -6,7 +6,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma, mockConfig } = vi.hoisted(() => ({
+const { mockPrisma, mockConfig, mockNotify } = vi.hoisted(() => ({
+  mockNotify: vi.fn(async () => 1),
   mockPrisma: {
     incident: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     provider: { findMany: vi.fn() },
@@ -16,6 +17,7 @@ const { mockPrisma, mockConfig } = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/utils/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("../src/services/push", () => ({ notifyProvider: mockNotify, serviceLabel: (s: string) => s }));
 vi.mock("../src/services/geo-client", () => ({ fetchTrafficImpactScore: vi.fn(async () => 5) }));
 vi.mock("../src/config", async (importOriginal) => {
   const real = (await importOriginal()) as { config: { dispatch: Record<string, unknown> } };
@@ -80,6 +82,10 @@ describe("distance limit", () => {
     const evaluated = mockPrisma.dispatchDecision.create.mock.calls.map((c) => c[0].data.providerId);
     expect(evaluated).toEqual(["nugegoda"]);
     expect(mockPrisma.incident.update.mock.calls[0][0].data.assignedProviderId).toBe("nugegoda");
+    // The chosen provider's phone rings with the offer.
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect(mockNotify.mock.calls[0][0]).toBe("nugegoda");
+    expect(mockNotify.mock.calls[0][1]).toMatchObject({ data: { type: "job_offer", incidentId: INCIDENT_ID } });
   });
 
   it("escalates when the only capable provider is out of range", async () => {
@@ -89,6 +95,7 @@ describe("distance limit", () => {
 
     expect(outcome.status).toBe("no_providers");
     expect(mockPrisma.incident.update).not.toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
   });
 
   it("has no limit when set to 0", async () => {

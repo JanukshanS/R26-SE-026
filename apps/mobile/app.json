@@ -19,6 +19,7 @@
     },
     "android": {
       "package": "com.kaduna.app",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/icon.png"
       },
@@ -74,7 +75,13 @@
           "neverForLocation": true
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#EA580C"
+        }
+      ],
       "./plugins/withBackgroundActionsForegroundServiceType.js"
     ],
     "experiments": {

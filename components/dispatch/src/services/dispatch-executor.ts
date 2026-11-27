@@ -11,6 +11,7 @@ import { argmaxServiceType } from './bayesian-engine';
 import { logger } from '../utils/logger';
 import { config } from '../config';
 import { haversineDistanceKm, runDispatchOptimizer, ECMProvider } from './dispatch-optimizer';
+import { notifyProvider, serviceLabel } from './push';
 import { fetchTrafficImpactScore } from './geo-client';
 import { ServiceTypeProbabilities, ServiceType } from '../types';
 
@@ -224,6 +225,18 @@ export async function executeDispatch(params: ExecuteDispatchParams): Promise<Ex
       assignedProviderId: result.selectedProvider.provider.id,
       status: 'PROVIDER_ASSIGNED',
     },
+  });
+
+  // Ring the provider's phone. Not awaited: the offer is already saved, and a
+  // slow or failed push must not hold up the driver's response.
+  const selected = result.selectedProvider;
+  const chosen = dbProviders.find((p) => p.id === selected.provider.id);
+  const km = chosen ? haversineDistanceKm(incidentPoint, { latitude: chosen.latitude, longitude: chosen.longitude }) : null;
+  void notifyProvider(selected.provider.id, {
+    title: 'New roadside job',
+    body: `${serviceLabel(predicted)}${km == null ? '' : ` · ${km < 1 ? '<1' : km.toFixed(1)} km away`}. Open Kaduna to accept.`,
+    data: { type: 'job_offer', incidentId },
+    ttl: config.dispatch.timeoutSeconds,
   });
 
   logger.info('Dispatch optimization completed and persisted', {

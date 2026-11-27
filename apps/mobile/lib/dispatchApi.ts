@@ -462,6 +462,22 @@ export async function updateProviderLocation(
   });
 }
 
+/** Register this phone's Expo push token for the provider's job offers. */
+export async function registerPushToken(providerId: string, token: string, platform: string): Promise<{ registered: boolean }> {
+  return request(`/api/v1/providers/${providerId}/push-token`, {
+    method: "PUT",
+    body: JSON.stringify({ token, platform }),
+  });
+}
+
+/** Sign-out: this phone stops receiving the provider's job offers. */
+export async function unregisterPushToken(providerId: string, token: string): Promise<{ removed: number }> {
+  return request(`/api/v1/providers/${providerId}/push-token`, {
+    method: "DELETE",
+    body: JSON.stringify({ token }),
+  });
+}
+
 export interface UpdateProviderProfileInput {
   name?: string;
   phone?: string;

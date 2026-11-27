@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
+import { Linking } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge } from "@components/ui/badge";
@@ -26,6 +27,7 @@ import {
   type ServiceType,
 } from "@lib/dispatchApi";
 import { getCurrentDriverLocation } from "@lib/driverLocation";
+import { notificationsBlocked, registerProviderPush, unregisterProviderPush } from "@lib/pushNotifications";
 import { useT, type Translate } from "@lib/i18n";
 
 /** Statuses that mean "this job is still mine" — the backend filters one at a time. */
@@ -46,6 +48,7 @@ export default function ProviderAvailableScreen() {
   const [locationBusy, setLocationBusy] = useState(false);
   const [jobs, setJobs] = useState<AssignedIncident[] | null>(null);
   const [jobsError, setJobsError] = useState<string | null>(null);
+  const [pushBlocked, setPushBlocked] = useState(false);
 
   const loadProvider = useCallback(async () => {
     if (!providerId) {
@@ -57,6 +60,11 @@ export default function ProviderAvailableScreen() {
     try {
       const me = await getProvider(providerId);
       setProvider(me);
+      // Job offers reach this phone even with the app closed (push), and an
+      // available provider's position is refreshed without them having to
+      // remember the "Update location" button. Both best-effort, never blocking.
+      void registerProviderPush(me.id).then(async (ok) => setPushBlocked(!ok && (await notificationsBlocked())));
+      if (me.status === "AVAILABLE") void refreshLocationQuietly(me.id);
     } catch (err) {
       setError(
         t("provider.available.dispatchError", { message: (err as Error).message })
@@ -118,6 +126,17 @@ export default function ProviderAvailableScreen() {
     }, [providerId, provider, offline, t])
   );
 
+  /** Real GPS only: never overwrite a provider's position with the fallback point. */
+  async function refreshLocationQuietly(id: string) {
+    try {
+      const loc = await getCurrentDriverLocation({ forceFresh: true });
+      if (!loc.isReal) return;
+      setProvider(await updateProviderLocation(id, { latitude: loc.latitude, longitude: loc.longitude }));
+    } catch {
+      // The manual "Update location" button is still there.
+    }
+  }
+
   async function toggleStatus() {
     if (!provider) return;
     setStatusBusy(true);
@@ -125,6 +144,7 @@ export default function ProviderAvailableScreen() {
     try {
       const updated = await updateProviderStatus(provider.id, nextStatus);
       setProvider(updated);
+      if (nextStatus === "AVAILABLE") void refreshLocationQuietly(provider.id);
     } catch (err) {
       Alert.alert(t("provider.available.statusFailedTitle"), (err as Error).message);
     } finally {
@@ -161,6 +181,7 @@ export default function ProviderAvailableScreen() {
    * welcome screen.
    */
   async function handleLogout() {
+    if (provider) await unregisterProviderPush(provider.id);
     if (provider && provider.status !== "OFFLINE") {
       try {
         await updateProviderStatus(provider.id, "OFFLINE");
@@ -350,6 +371,16 @@ export default function ProviderAvailableScreen() {
                 : ""}
             </Text>
           </View>
+
+          {pushBlocked ? (
+            <Card style={{ borderLeftWidth: 4, borderLeftColor: palette.warning, gap: spacing.xs }}>
+              <Text style={{ ...typography.bodyStrong, color: palette.text }}>{t("provider.available.pushOffTitle")}</Text>
+              <Text style={{ ...typography.caption, color: palette.textMuted }}>{t("provider.available.pushOffBody")}</Text>
+              <Pressable onPress={() => void Linking.openSettings()} accessibilityRole="button">
+                <Text style={{ ...typography.caption, color: palette.brand, fontWeight: "600" }}>{t("provider.available.pushOffAction")}</Text>
+              </Pressable>
+            </Card>
+          ) : null}
 
           {offline ? (
             <Card

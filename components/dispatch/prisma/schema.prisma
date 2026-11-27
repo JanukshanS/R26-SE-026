@@ -217,6 +217,7 @@ model Provider {
   dispatchDecisions DispatchDecision[]
   assignedIncidents Incident[]           @relation("AssignedIncidents")
   feedbacks         ResolutionFeedback[]
+  pushTokens        ProviderPushToken[]
 
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -224,6 +225,22 @@ model Provider {
   @@index([type, status])
   @@index([latitude, longitude])
   @@map("providers")
+}
+
+// Expo push tokens for a provider's phones, so job offers reach them with the
+// app closed. Kept out of the Provider row on purpose: the provider list and
+// detail endpoints return whole Provider rows, and a token must never leak.
+model ProviderPushToken {
+  token      String   @id
+  providerId String
+  platform   String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@index([providerId])
+  @@map("provider_push_tokens")
 }
 
 // ── Dispatch Decision ──────────────────────────────────
